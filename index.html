@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Pity Checker</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0 auto;max-width:520px;padding:20px 16px;background:#14181f;color:#e8ebf0;font:16px system-ui,sans-serif}
+  h1{font-size:22px}
+  textarea,button{box-sizing:border-box;width:100%;border-radius:10px;font:inherit;padding:12px}
+  textarea{background:#1d232d;color:inherit;border:1px solid #384152}
+  button{margin-top:8px;background:#e0b25a;color:#14181f;border:0;font-weight:700}
+  button:disabled{opacity:.5}
+  .card{background:#1d232d;border-radius:12px;padding:14px;margin-top:14px}
+  .big{font-size:36px;font-weight:800;color:#e0b25a}
+  .muted{color:#98a2b3;font-size:14px}
+  li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid #2c3442}
+  ul{list-style:none;padding:0;margin:10px 0 0}
+</style>
+</head>
+<body>
+<h1>My Pity Checker</h1>
+<textarea id="link" rows="4" placeholder="Paste your wish history link here"></textarea>
+<button id="go">Check my pity</button>
+<p id="status" class="muted" role="status"></p>
+<div id="out"></div>
+<script src="pity.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function history(link, type, name) {
+  const all = [];
+  let endId = '0';
+  while (true) {
+    const r = await fetch('/api/wishes', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ link, type, endId })
+    });
+    const data = await r.json().catch(() => ({ error: 'Server error (' + r.status + ')' }));
+    if (!r.ok) throw new Error(data.error);
+    all.push(...data.list);
+    $('status').textContent = `Loading ${name}: ${all.length} wishes...`;
+    if (data.list.length < 20) return all;
+    endId = data.list[data.list.length - 1].id;
+    await sleep(500); // too fast gets rate limited
+  }
+}
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function show(b, s) {
+  const card = el('div', '', 'card');
+  card.append(el('div', b.name));
+  card.append(el('div', (s.found ? '' : 'at least ') + s.pity, 'big'));
+  card.append(el('div', `${b.hard - s.pity} wishes or fewer to a guaranteed 5★ (hard pity ${b.hard}, odds rise from ${b.soft}) · 4★ pity ${s.pity4} · ${s.total} wishes`, 'muted'));
+  if (s.next) card.append(el('div', s.next));
+  const ul = el('ul', '');
+  for (const f of s.fives) {
+    const li = el('li', '');
+    li.append(el('span', f.name + (f.result ? ' · ' + f.result : '')), el('span', 'pity ' + f.pity, 'muted'));
+    ul.append(li);
+  }
+  card.append(ul);
+  $('out').append(card);
+}
+
+$('go').onclick = async () => {
+  const link = $('link').value.trim();
+  if (!link.includes('authkey=')) { $('status').textContent = 'That link has no authkey. Copy the whole link.'; return; }
+  $('go').disabled = true;
+  $('out').textContent = '';
+  try {
+    for (const b of BANNERS) {
+      show(b, analyse(await history(link, b.type, b.name), b));
+      await sleep(500);
+    }
+    $('status').textContent = 'Done. Only wishes still in your game history are counted.';
+  } catch (e) {
+    $('status').textContent = e.message;
+  }
+  $('go').disabled = false;
+};
+</script>
+</body>
+</html>
